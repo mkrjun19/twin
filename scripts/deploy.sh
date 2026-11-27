@@ -33,6 +33,7 @@ echo "🎯 Applying Terraform..."
 
 API_URL=$(terraform output -raw api_gateway_url)
 FRONTEND_BUCKET=$(terraform output -raw s3_frontend_bucket)
+CLOUDFRONT_ID=$(terraform output -raw cloudfront_distribution_id 2>/dev/null || true)
 CUSTOM_URL=$(terraform output -raw custom_domain_url 2>/dev/null || true)
 
 # 3. Build + deploy frontend
@@ -45,6 +46,14 @@ echo "NEXT_PUBLIC_API_URL=$API_URL" > .env.production
 npm install
 npm run build
 aws s3 sync ./out "s3://$FRONTEND_BUCKET/" --delete
+
+echo "🧹 Invalidating CloudFront cache..."
+if [ -z "$CLOUDFRONT_ID" ] || [ "$CLOUDFRONT_ID" = "None" ]; then
+  CLOUDFRONT_ID=$(aws cloudfront list-distributions \
+    --query "DistributionList.Items[?contains(Origins.Items[0].DomainName, '${FRONTEND_BUCKET}')].Id | [0]" \
+    --output text)
+fi
+aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_ID" --paths "/*" >/dev/null
 cd ..
 
 # 4. Final messages
